@@ -2,9 +2,11 @@ import type { SimulationResult } from '../math/gbmEngine';
 
 interface ConvergenceChartProps {
   simulation: SimulationResult;
+  currency?: string;
 }
 
-export function ConvergenceChart({ simulation }: ConvergenceChartProps) {
+export function ConvergenceChart({ simulation, currency = 'USD' }: ConvergenceChartProps) {
+  const sym = currency === 'USD' ? '$' : `${currency} `;
   const { convergence, theoretical } = simulation;
   const width = 680;
   const height = 250;
@@ -59,13 +61,13 @@ export function ConvergenceChart({ simulation }: ConvergenceChartProps) {
           <p className="text-xs text-slate-400">
             Running estimator with 95% confidence band converging toward exact{' '}
             <span className="font-mono text-violet-300">
-              E[S_T] = ${theoretical.expectedPrice.toFixed(2)}
+              E[S_T] = {sym}{theoretical.expectedPrice.toFixed(2)}
             </span>{' '}
             at rate O(1/√N)
           </p>
         </div>
         <div className="font-mono text-xs text-slate-300 tabular-nums">
-          SE = ±${simulation.empirical.standardError.toFixed(2)}
+          SE = ±{sym}{simulation.empirical.standardError.toFixed(2)}
         </div>
       </div>
 
@@ -93,7 +95,7 @@ export function ConvergenceChart({ simulation }: ConvergenceChartProps) {
                 textAnchor="end"
                 className="fill-slate-400 font-mono text-[10px]"
               >
-                ${val.toFixed(1)}
+                {sym}{val.toFixed(1)}
               </text>
             </g>
           );

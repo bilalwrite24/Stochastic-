@@ -49,6 +49,7 @@ export interface SimulationConfig {
   targetPrice: number; // K for target probability & option pricing
   antithetic: boolean; // Variance reduction toggle
   seed: number; // Deterministic PRNG seed
+  stepsPerDay?: number; // Sub-steps per trading day (default 1 => totalTimeSteps = horizonDays * stepsPerDay)
   maxSamplePathsToStore?: number;
 }
 
@@ -115,6 +116,8 @@ export interface SimulationResult {
     mcCallPrice: number;
     mcPutPrice: number;
     meanRelativeErrorPct: number;
+    meanMaxDrawdownPct: number;
+    p95MaxDrawdownPct: number;
   };
   executionTimeMs: number;
 }
@@ -387,9 +390,10 @@ export function runMonteCarloGBM(config: SimulationConfig): SimulationResult {
   const numPaths = Math.max(20, Math.round(config.numPaths));
   const riskFreeRate = config.riskFreeRate;
   const targetPrice = Math.max(0.01, config.targetPrice);
+  const stepsPerDay = Math.max(1, Math.min(8, Math.round(config.stepsPerDay ?? 1)));
   const maxSamplePathsToStore = config.maxSamplePathsToStore ?? 150;
 
-  const dt = 1 / TRADING_DAYS_PER_YEAR;
+  const dt = 1 / (TRADING_DAYS_PER_YEAR * stepsPerDay);
   const driftStep = (mu - 0.5 * sigma * sigma) * dt;
   const volStep = sigma * Math.sqrt(dt);
 
@@ -427,17 +431,19 @@ export function runMonteCarloGBM(config: SimulationConfig): SimulationResult {
 
       let spareZ: number | null = null;
       for (let d = 1; d <= horizonDays; d++) {
-        let z: number;
-        if (spareZ !== null) {
-          z = spareZ;
-          spareZ = null;
-        } else {
-          const [z1, z2] = boxMullerPair(rng);
-          z = z1;
-          spareZ = z2;
+        for (let sub = 0; sub < stepsPerDay; sub++) {
+          let z: number;
+          if (spareZ !== null) {
+            z = spareZ;
+            spareZ = null;
+          } else {
+            const [z1, z2] = boxMullerPair(rng);
+            z = z1;
+            spareZ = z2;
+          }
+          pricePos = pricePos * Math.exp(driftStep + volStep * z);
+          priceNeg = priceNeg * Math.exp(driftStep - volStep * z);
         }
-        pricePos = pricePos * Math.exp(driftStep + volStep * z);
-        priceNeg = priceNeg * Math.exp(driftStep - volStep * z);
         const rowOffset = d * numPaths;
         matrix[rowOffset + pPos] = pricePos;
         matrix[rowOffset + pNeg] = priceNeg;
@@ -450,8 +456,10 @@ export function runMonteCarloGBM(config: SimulationConfig): SimulationResult {
       let price = s0;
       const sIdx = sampleMap[last];
       for (let d = 1; d <= horizonDays; d++) {
-        const [z1] = boxMullerPair(rng);
-        price = price * Math.exp(driftStep + volStep * z1);
+        for (let sub = 0; sub < stepsPerDay; sub++) {
+          const [z1] = boxMullerPair(rng);
+          price = price * Math.exp(driftStep + volStep * z1);
+        }
         matrix[d * numPaths + last] = price;
         if (sIdx !== -1) samplePaths[sIdx][d] = price;
       }
@@ -462,16 +470,18 @@ export function runMonteCarloGBM(config: SimulationConfig): SimulationResult {
       const sIdx = sampleMap[p];
       let spareZ: number | null = null;
       for (let d = 1; d <= horizonDays; d++) {
-        let z: number;
-        if (spareZ !== null) {
-          z = spareZ;
-          spareZ = null;
-        } else {
-          const [z1, z2] = boxMullerPair(rng);
-          z = z1;
-          spareZ = z2;
+        for (let sub = 0; sub < stepsPerDay; sub++) {
+          let z: number;
+          if (spareZ !== null) {
+            z = spareZ;
+            spareZ = null;
+          } else {
+            const [z1, z2] = boxMullerPair(rng);
+            z = z1;
+            spareZ = z2;
+          }
+          price = price * Math.exp(driftStep + volStep * z);
         }
-        price = price * Math.exp(driftStep + volStep * z);
         matrix[d * numPaths + p] = price;
         if (sIdx !== -1) samplePaths[sIdx][d] = price;
       }
@@ -651,10 +661,33 @@ export function runMonteCarloGBM(config: SimulationConfig): SimulationResult {
     }
   }
 
+  // Path-wise Maximum Drawdown analysis across simulated trajectories
+  const pathMaxDrawdowns = new Float64Array(numPaths);
+  let ddSum = 0;
+  for (let p = 0; p < numPaths; p++) {
+    let peak = s0;
+    let maxDd = 0;
+    for (let d = 1; d <= horizonDays; d++) {
+      const price = matrix[d * numPaths + p];
+      if (price > peak) peak = price;
+      const dd = peak > 0 ? (peak - price) / peak : 0;
+      if (dd > maxDd) maxDd = dd;
+    }
+    const ddPct = maxDd * 100;
+    pathMaxDrawdowns[p] = ddPct;
+    ddSum += ddPct;
+  }
+  pathMaxDrawdowns.sort();
+  const meanMaxDrawdownPct = ddSum / numPaths;
+  const p95MaxDrawdownPct = sortedQuantile(pathMaxDrawdowns, 0.95);
+
   const tEnd = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
   return {
-    config,
+    config: {
+      ...config,
+      stepsPerDay,
+    },
     percentileSeries,
     samplePaths,
     pathMatrix: matrix,
@@ -687,6 +720,8 @@ export function runMonteCarloGBM(config: SimulationConfig): SimulationResult {
       mcPutPrice,
       meanRelativeErrorPct:
         ((empiricalMean - theoretical.expectedPrice) / theoretical.expectedPrice) * 100,
+      meanMaxDrawdownPct,
+      p95MaxDrawdownPct,
     },
     executionTimeMs: Math.max(0.1, tEnd - tStart),
   };

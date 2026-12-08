@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Play } from 'lucide-react';
+import { Download, Play } from 'lucide-react';
 import { InteractiveCard } from '../InteractiveCard';
 import { GbmFanChart } from '../GbmFanChart';
 import { DistributionChart } from '../DistributionChart';
@@ -7,6 +7,10 @@ import {
   runCsvMonteCarloSimulation,
   type FinancialSeriesMetrics,
 } from '../../math/csvIntelligence';
+import {
+  generateStockForecast,
+  type ForecastModelId,
+} from '../../math/forecastingEngine';
 import type { PricePoint } from '../../data/marketCatalog';
 
 interface CsvMonteCarloPanelProps {
@@ -18,6 +22,13 @@ interface CsvMonteCarloPanelProps {
 
 const HORIZONS = [30, 90, 180, 365] as const;
 const PATH_COUNTS = [1000, 5000, 10000, 25000] as const;
+const FORECAST_MODELS: Array<{ id: ForecastModelId; label: string }> = [
+  { id: 'gbm_mc', label: 'GBM Monte Carlo' },
+  { id: 'hist_vol', label: 'Hist. Volatility' },
+  { id: 'rolling_ewma', label: 'Rolling EWMA' },
+  { id: 'holt_damped', label: 'Holt Damped' },
+  { id: 'ar_ridge', label: 'AR(5)-Ridge' },
+];
 
 export function CsvMonteCarloPanel({
   fileName,
@@ -29,6 +40,7 @@ export function CsvMonteCarloPanel({
   const [numPaths, setNumPaths] = useState<number>(5000);
   const [antithetic, setAntithetic] = useState<boolean>(true);
   const [seedNonce, setSeedNonce] = useState<number>(0);
+  const [forecastModel, setForecastModel] = useState<ForecastModelId>('rolling_ewma');
   const [customS0, setCustomS0] = useState<number>(() =>
     metrics.sourceType === 'returns' ? 100 : Number(metrics.endPrice.toFixed(2))
   );
@@ -51,17 +63,61 @@ export function CsvMonteCarloPanel({
     [metrics, horizonDays, numPaths, effectiveS0, riskFreeRate, antithetic, seedNonce]
   );
 
-  const historicalPricePoints: PricePoint[] = useMemo(() => {
+  const fullCurvePoints: PricePoint[] = useMemo(() => {
     const curve = metrics.equityCurve;
     const scale =
       metrics.sourceType === 'returns'
         ? effectiveS0 / Math.max(1e-6, curve[curve.length - 1]?.value ?? 100)
         : 1;
-    return curve.slice(-60).map((pt, idx) => ({
-      date: pt.label || `T-${curve.length - idx}`,
+    return curve.map((pt, idx) => ({
+      date: pt.label || `2025-01-${String((idx % 28) + 1).padStart(2, '0')}`,
       close: Number((pt.value * scale).toFixed(2)),
     }));
   }, [metrics, effectiveS0]);
+
+  const historicalPricePoints: PricePoint[] = useMemo(
+    () => fullCurvePoints.slice(-60),
+    [fullCurvePoints]
+  );
+
+  const csvForecast = useMemo(
+    () =>
+      generateStockForecast(fullCurvePoints, {
+        modelId: forecastModel,
+        horizonDays: Math.min(180, horizonDays),
+        numPaths: 1000,
+        seed: 2026 + seedNonce,
+      }),
+    [fullCurvePoints, forecastModel, horizonDays, seedNonce]
+  );
+
+  const handleExportCsvForecast = () => {
+    const lines = [
+      `# StockSim AI CSV Forecast Export`,
+      `# File,${fileName},Column,${columnLabel},Model,${csvForecast.modelName}`,
+      `Day,P5,P10,P25,P50_Median,P75,P90,P95,ExpectedMean`,
+      ...csvForecast.series.map((s) =>
+        [
+          s.day,
+          s.p5.toFixed(4),
+          s.p10.toFixed(4),
+          s.p25.toFixed(4),
+          s.p50.toFixed(4),
+          s.p75.toFixed(4),
+          s.p90.toFixed(4),
+          s.p95.toFixed(4),
+          s.expected.toFixed(4),
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${fileName.replace(/\.csv$/i, '')}_forecast_${forecastModel}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const probBelowInitialPct = (1 - simulation.empirical.probabilityOfProfit) * 100;
 
@@ -75,7 +131,7 @@ export function CsvMonteCarloPanel({
               Data Source: Uploaded CSV ({fileName}) · Calibrated from {columnLabel} ({metrics.sourceType})
             </div>
             <h3 className="mt-1 font-display text-base font-semibold text-white">
-              CSV-Calibrated GBM Monte Carlo Simulation
+              CSV-Calibrated GBM Monte Carlo &amp; Multi-Model Forecasting
             </h3>
             <p className="text-xs text-slate-400">
               Parameters estimated from uploaded historical log returns: μ̂ ={' '}
@@ -202,6 +258,70 @@ export function CsvMonteCarloPanel({
             <div className="font-sans text-slate-400">Prob. Below S₀</div>
             <div className="mt-0.5 text-base font-semibold text-amber-300">
               {probBelowInitialPct.toFixed(2)}%
+            </div>
+          </div>
+        </div>
+      </InteractiveCard>
+
+      {/* Multi-Model CSV Forecasting Strip */}
+      <InteractiveCard className="p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-sm font-semibold text-white">
+              CSV Multi-Model Forecasting ({csvForecast.horizonDays}-Day Horizon)
+            </h3>
+            <p className="text-xs text-slate-400">{csvForecast.methodology}</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportCsvForecast}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/35 bg-blue-500/12 px-3 py-1.5 text-xs font-medium text-blue-200 hover:bg-blue-500/20"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Export Forecast Results CSV</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {FORECAST_MODELS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setForecastModel(m.id)}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                forecastModel === m.id
+                  ? 'border-blue-500/60 bg-blue-600/25 text-white'
+                  : 'border-white/[0.08] bg-white/[0.02] text-slate-300'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 border-t border-white/[0.06] pt-3 sm:grid-cols-4 font-mono text-xs tabular-nums">
+          <div>
+            <div className="font-sans text-slate-400">P10 Pessimistic</div>
+            <div className="mt-0.5 text-sm font-semibold text-red-400">
+              ${csvForecast.pessimisticPrice.toFixed(2)}
+            </div>
+          </div>
+          <div>
+            <div className="font-sans text-slate-400">P50 Median</div>
+            <div className="mt-0.5 text-sm font-semibold text-white">
+              ${csvForecast.medianPrice.toFixed(2)}
+            </div>
+          </div>
+          <div>
+            <div className="font-sans text-slate-400">P90 Optimistic</div>
+            <div className="mt-0.5 text-sm font-semibold text-emerald-400">
+              ${csvForecast.optimisticPrice.toFixed(2)}
+            </div>
+          </div>
+          <div>
+            <div className="font-sans text-slate-400">P(Positive Return)</div>
+            <div className="mt-0.5 text-sm font-semibold text-blue-300">
+              {(csvForecast.probPositiveReturn * 100).toFixed(1)}%
             </div>
           </div>
         </div>

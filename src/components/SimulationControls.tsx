@@ -1,10 +1,13 @@
 import { RotateCcw } from 'lucide-react';
+import { formatCurrencyPrice } from '../data/marketCatalog';
 
 export interface SimulationParamsState {
   mode: 'historical' | 'custom';
+  s0Override: number | null;
   mu: number;
   sigma: number;
   horizonDays: number;
+  stepsPerDay: number;
   numPaths: number;
   riskFreeRate: number;
   antithetic: boolean;
@@ -13,6 +16,8 @@ export interface SimulationParamsState {
 
 interface SimulationControlsProps {
   params: SimulationParamsState;
+  spotPrice: number;
+  currency: string;
   historicalMu: number;
   historicalSigma: number;
   onChange: (next: SimulationParamsState) => void;
@@ -28,14 +33,23 @@ const HORIZON_OPTIONS = [
 ];
 
 const PATH_OPTIONS = [500, 1000, 2500, 5000, 10000];
+const STEP_MULTIPLIERS = [
+  { steps: 1, label: '1x (Daily)' },
+  { steps: 2, label: '2x (Half-day)' },
+  { steps: 4, label: '4x (Quarter-day)' },
+];
 
 export function SimulationControls({
   params,
+  spotPrice,
+  currency,
   historicalMu,
   historicalSigma,
   onChange,
   onResetToHistorical,
 }: SimulationControlsProps) {
+  const activeS0 = params.s0Override ?? spotPrice;
+
   return (
     <div className="flex flex-col space-y-4 p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2">
@@ -44,7 +58,7 @@ export function SimulationControls({
             Model Parameters
           </h2>
           <p className="text-xs text-slate-400">
-            Configure drift, volatility &amp; Monte Carlo sampling
+            Configure spot, drift, volatility &amp; Monte Carlo resolution
           </p>
         </div>
         <button
@@ -73,6 +87,7 @@ export function SimulationControls({
               onChange({
                 ...params,
                 mode: 'historical',
+                s0Override: null,
                 mu: historicalMu,
                 sigma: historicalSigma,
               })
@@ -99,6 +114,43 @@ export function SimulationControls({
         </div>
       </div>
 
+      {/* Initial Price S0 Override */}
+      <div>
+        <div className="mb-1 flex items-center justify-between text-xs">
+          <label htmlFor="s0-input" className="font-medium text-slate-300">
+            Initial Price S₀ ({currency})
+          </label>
+          <span className="font-mono text-[11px] text-slate-400">
+            Spot: {formatCurrencyPrice(spotPrice, currency)}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            id="s0-input"
+            type="number"
+            min={0.01}
+            step="any"
+            value={Number(activeS0.toFixed(2))}
+            onChange={(e) => {
+              const val = Number(e.target.value);
+              if (Number.isFinite(val) && val > 0) {
+                onChange({ ...params, mode: 'custom', s0Override: val });
+              }
+            }}
+            className="w-full rounded-lg border border-white/[0.1] bg-[#060A13] px-3 py-1.5 font-mono text-xs text-white focus:border-blue-500 focus:outline-none"
+          />
+          {params.s0Override !== null && (
+            <button
+              type="button"
+              onClick={() => onChange({ ...params, s0Override: null })}
+              className="rounded-lg border border-white/[0.08] px-2.5 py-1.5 text-[11px] text-slate-300 hover:text-white whitespace-nowrap"
+            >
+              Use Spot
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Horizon Selector */}
       <div>
         <div className="mb-1.5 flex items-center justify-between text-xs">
@@ -120,6 +172,32 @@ export function SimulationControls({
               }`}
             >
               {opt.shortLabel ?? opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Time Steps Resolution */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between text-xs">
+          <span className="font-medium text-slate-300">Time Steps Resolution</span>
+          <span className="font-mono text-violet-300 tabular-nums">
+            {(params.horizonDays * params.stepsPerDay).toLocaleString()} steps
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-1">
+          {STEP_MULTIPLIERS.map((m) => (
+            <button
+              key={m.steps}
+              type="button"
+              onClick={() => onChange({ ...params, stepsPerDay: m.steps })}
+              className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                params.stepsPerDay === m.steps
+                  ? 'border-violet-500/60 bg-violet-500/20 text-white'
+                  : 'border-white/[0.08] bg-white/[0.02] text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {m.label}
             </button>
           ))}
         </div>
@@ -231,7 +309,7 @@ export function SimulationControls({
           id="slider-rf"
           type="range"
           min={0}
-          max={0.12}
+          max={0.22}
           step={0.0025}
           value={params.riskFreeRate}
           onChange={(e) =>

@@ -3,9 +3,11 @@ import type { SimulationResult } from '../math/gbmEngine';
 
 interface DistributionChartProps {
   simulation: SimulationResult;
+  currency?: string;
 }
 
-export function DistributionChart({ simulation }: DistributionChartProps) {
+export function DistributionChart({ simulation, currency = 'USD' }: DistributionChartProps) {
+  const sym = currency === 'USD' ? '$' : `${currency} `;
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const { histogram, config, empirical } = simulation;
 
@@ -165,7 +167,7 @@ export function DistributionChart({ simulation }: DistributionChartProps) {
                 textAnchor={p5NearS0 ? 'end' : 'middle'}
                 className="fill-red-400 font-mono text-[10px]"
               >
-                P5 (${empirical.p5.toFixed(0)})
+                P5 ({sym}{empirical.p5.toFixed(0)})
               </text>
             </g>
           )}
@@ -187,7 +189,7 @@ export function DistributionChart({ simulation }: DistributionChartProps) {
                 textAnchor={p5NearS0 ? 'start' : 'middle'}
                 className="fill-slate-300 font-mono text-[10px]"
               >
-                S0 (${config.s0.toFixed(0)})
+                S0 ({sym}{config.s0.toFixed(0)})
               </text>
             </g>
           )}
@@ -210,7 +212,7 @@ export function DistributionChart({ simulation }: DistributionChartProps) {
                 style={{ paintOrder: 'stroke', stroke: '#0B1222', strokeWidth: 4, strokeLinejoin: 'round' }}
                 className="fill-emerald-400 font-mono text-[10px]"
               >
-                Mean (${empirical.mean.toFixed(0)})
+                Mean ({sym}{empirical.mean.toFixed(0)})
               </text>
             </g>
           )}
@@ -228,7 +230,7 @@ export function DistributionChart({ simulation }: DistributionChartProps) {
                 textAnchor={anchor}
                 className="fill-slate-400 font-mono text-[10px]"
               >
-                ${val.toFixed(0)}
+                {sym}{val.toFixed(0)}
               </text>
             );
           })}
@@ -237,7 +239,7 @@ export function DistributionChart({ simulation }: DistributionChartProps) {
         {hoveredBin && (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#060A13]/90 px-3.5 py-2 font-mono text-xs text-slate-200 tabular-nums">
             <span>
-              Range: ${hoveredBin.x0.toFixed(2)} – ${hoveredBin.x1.toFixed(2)}
+              Range: {sym}{hoveredBin.x0.toFixed(2)} – {sym}{hoveredBin.x1.toFixed(2)}
             </span>
             <span>
               Paths: {hoveredBin.count} ({((hoveredBin.count / config.numPaths) * 100).toFixed(2)}%)

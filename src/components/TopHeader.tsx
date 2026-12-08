@@ -13,11 +13,19 @@ interface TopHeaderProps {
 }
 
 const SECTION_LABELS: Record<DashboardSection, string> = {
-  studio: 'Simulation Studio',
-  distribution: 'Distribution & Risk Analytics',
-  derivations: 'Mathematical Model & Derivations',
-  csvlab: 'CSV Data Intelligence & Simulation Lab',
-  developer: 'Developer Profile — Bilal Iqbal',
+  overview: 'Platform Overview',
+  explorer: 'Market Explorer (PSX & Global)',
+  historical: 'Historical Analysis',
+  forecasting: 'AI Forecasting Studio',
+  montecarlo: 'Monte Carlo Simulation Lab',
+  backtesting: 'Walk-Forward Backtesting Lab',
+  technical: 'Technical Analysis',
+  portfolio: 'Portfolio & Optimization',
+  csvlab: 'CSV Data Intelligence Lab',
+  mathlab: 'Mathematics Lab',
+  assistant: 'AI Research Assistant',
+  apistatus: 'API Status Center',
+  settings: 'Settings & Developer Profile',
 };
 
 export function TopHeader({
@@ -47,8 +55,9 @@ export function TopHeader({
     (item) =>
       !normalized ||
       item.symbol.includes(normalized) ||
-      item.name.toUpperCase().includes(normalized)
-  ).slice(0, 6);
+      item.name.toUpperCase().includes(normalized) ||
+      item.exchange.toUpperCase().includes(normalized)
+  ).slice(0, 7);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -63,7 +72,7 @@ export function TopHeader({
   return (
     <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#060A13]/95">
       <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        {/* Zone 1: Breadcrumb / Active View */}
+        {/* Zone 1: Breadcrumb */}
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -85,7 +94,7 @@ export function TopHeader({
           </div>
         </div>
 
-        {/* Zone 2: Ticker Search & Live Data Status */}
+        {/* Zone 2: Ticker Search & Data Provenance */}
         <div className="flex items-center gap-4 flex-1 justify-end max-w-xl">
           <div ref={searchWrapRef} className="relative flex-1 max-w-xs">
             <form onSubmit={handleSubmit}>
@@ -103,7 +112,7 @@ export function TopHeader({
                     setQuery(e.target.value);
                     setDropdownOpen(true);
                   }}
-                  placeholder="Search ticker (AAPL, NVDA, SPY)..."
+                  placeholder="Ticker (HBL, MEBL, AAPL, MSFT)..."
                   className="w-full rounded-lg border border-white/[0.1] bg-[#0B1222] py-2 pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25"
                 />
               </div>
@@ -127,7 +136,10 @@ export function TopHeader({
                     className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs transition-colors hover:bg-blue-500/15"
                   >
                     <span className="font-mono font-semibold text-white">
-                      {item.symbol}
+                      {item.symbol}{' '}
+                      <span className="text-[10px] font-normal text-slate-500">
+                        {item.exchange}
+                      </span>
                     </span>
                     <span className="truncate pl-3 text-slate-400">{item.name}</span>
                   </button>
@@ -142,7 +154,7 @@ export function TopHeader({
                     }}
                     className="flex w-full items-center justify-between border-t border-white/[0.06] px-3.5 py-2 text-left text-xs text-blue-300 hover:bg-blue-500/15"
                   >
-                    <span>Load ticker "{normalized}"</span>
+                    <span>Load ticker &ldquo;{normalized}&rdquo;</span>
                     <span className="font-mono text-[11px]">Enter</span>
                   </button>
                 )}
@@ -150,24 +162,24 @@ export function TopHeader({
             )}
           </div>
 
-          {/* Explicit Data Source Status */}
           <div className="hidden sm:flex items-center gap-2 text-xs whitespace-nowrap shrink-0">
             {activeSection === 'csvlab' ? (
               <span className="text-blue-300">Source: CSV Intelligence Lab</span>
             ) : isLoading ? (
-              <span className="text-blue-300">Fetching market series…</span>
-            ) : market?.source === 'live' ? (
-              <span className="inline-flex items-center gap-1.5 text-emerald-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Yahoo Finance Live
+              <span className="text-blue-300">Loading market data…</span>
+            ) : market ? (
+              <span
+                className={
+                  market.source === 'live' ? 'text-emerald-400' : 'text-amber-300'
+                }
+              >
+                {market.providerLabel} · {market.currency}
               </span>
-            ) : (
-              <span className="text-slate-400">Calibrated Historical</span>
-            )}
+            ) : null}
           </div>
         </div>
 
-        {/* Zone 3: Single Primary Action */}
+        {/* Zone 3: Primary Simulation Action */}
         <button
           type="button"
           onClick={onRunSimulation}

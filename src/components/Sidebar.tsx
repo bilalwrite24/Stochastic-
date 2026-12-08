@@ -1,12 +1,43 @@
-import { Activity, BarChart3, BookOpen, FileSpreadsheet, TrendingUp, UserCheck, X } from 'lucide-react';
+import {
+  Activity,
+  BarChart3,
+  BookOpen,
+  Bot,
+  Briefcase,
+  Compass,
+  FileSpreadsheet,
+  GitCompare,
+  LayoutGrid,
+  LineChart,
+  Server,
+  Sliders,
+  Sparkles,
+  TrendingUp,
+  X,
+} from 'lucide-react';
 import { motion } from 'motion/react';
-import type { MarketDataset } from '../data/marketCatalog';
+import { formatCurrencyPrice, type MarketDataset } from '../data/marketCatalog';
 
-export type DashboardSection = 'studio' | 'distribution' | 'derivations' | 'csvlab' | 'developer';
+export type DashboardSection =
+  | 'overview'
+  | 'explorer'
+  | 'historical'
+  | 'forecasting'
+  | 'montecarlo'
+  | 'backtesting'
+  | 'technical'
+  | 'portfolio'
+  | 'csvlab'
+  | 'mathlab'
+  | 'assistant'
+  | 'apistatus'
+  | 'settings';
 
 export interface WatchlistEntry {
   symbol: string;
   name: string;
+  currency: string;
+  exchange: string;
   currentPrice: number;
   changePercent: number;
 }
@@ -25,39 +56,21 @@ interface SidebarProps {
 const NAV_ITEMS: Array<{
   id: DashboardSection;
   label: string;
-  subtitle: string;
   icon: typeof Activity;
 }> = [
-  {
-    id: 'studio',
-    label: 'Simulation Studio',
-    subtitle: 'GBM trajectories & metrics',
-    icon: Activity,
-  },
-  {
-    id: 'distribution',
-    label: 'Distribution & Risk',
-    subtitle: 'Log-normal PDF, VaR & BS',
-    icon: BarChart3,
-  },
-  {
-    id: 'derivations',
-    label: 'Model & Derivations',
-    subtitle: "Itô's Lemma & MLE diagnostics",
-    icon: BookOpen,
-  },
-  {
-    id: 'csvlab',
-    label: 'CSV Data Lab',
-    subtitle: 'Upload, clean & simulate CSV',
-    icon: FileSpreadsheet,
-  },
-  {
-    id: 'developer',
-    label: 'Developer',
-    subtitle: 'Bilal Iqbal · Reviews & links',
-    icon: UserCheck,
-  },
+  { id: 'overview', label: 'Overview', icon: LayoutGrid },
+  { id: 'explorer', label: 'Market Explorer', icon: Compass },
+  { id: 'historical', label: 'Historical Analysis', icon: BarChart3 },
+  { id: 'forecasting', label: 'Forecasting Studio', icon: Sparkles },
+  { id: 'montecarlo', label: 'Monte Carlo Lab', icon: Activity },
+  { id: 'backtesting', label: 'Backtesting Lab', icon: GitCompare },
+  { id: 'technical', label: 'Technical Analysis', icon: LineChart },
+  { id: 'portfolio', label: 'Portfolio Manager', icon: Briefcase },
+  { id: 'csvlab', label: 'CSV Data Lab', icon: FileSpreadsheet },
+  { id: 'mathlab', label: 'Mathematics Lab', icon: BookOpen },
+  { id: 'assistant', label: 'AI Research Assistant', icon: Bot },
+  { id: 'apistatus', label: 'API Status', icon: Server },
+  { id: 'settings', label: 'Settings', icon: Sliders },
 ];
 
 export function Sidebar({
@@ -72,17 +85,24 @@ export function Sidebar({
 }: SidebarProps) {
   const sidebarBody = (
     <div className="flex h-full flex-col justify-between border-r border-white/[0.08] bg-[#070B16]">
-      <div>
+      <div className="flex min-h-0 flex-1 flex-col">
         {/* Brand Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              onSelectSection('overview');
+              onCloseMobile();
+            }}
+            className="flex items-center gap-2.5 text-left"
+          >
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 text-white shadow-sm shadow-blue-500/25">
               <TrendingUp className="h-4 w-4" />
             </div>
             <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
               StockSim AI
             </span>
-          </div>
+          </button>
           <button
             type="button"
             onClick={onCloseMobile}
@@ -93,11 +113,11 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* Navigation Links */}
-        <nav aria-label="Primary workspace navigation" className="px-3 py-4 space-y-1">
-          <div className="px-2.5 pb-1.5 text-[11px] font-medium text-slate-400">
-            Workspace
-          </div>
+        {/* Navigation Links (13 Modules) */}
+        <nav
+          aria-label="Primary workspace navigation"
+          className="px-3 py-3 space-y-0.5 overflow-y-auto"
+        >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
@@ -110,7 +130,7 @@ export function Sidebar({
                   onCloseMobile();
                 }}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors ${
+                className={`relative flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors ${
                   isActive
                     ? 'text-white'
                     : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
@@ -128,24 +148,21 @@ export function Sidebar({
                     isActive ? 'text-blue-400' : 'text-slate-400'
                   }`}
                 />
-                <span className="relative z-10 min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{item.label}</span>
-                  <span className="block truncate text-[11px] text-slate-400">
-                    {item.subtitle}
-                  </span>
+                <span className="relative z-10 truncate text-[13px] font-medium">
+                  {item.label}
                 </span>
               </button>
             );
           })}
         </nav>
 
-        {/* Market Watchlist */}
-        <div className="border-t border-white/[0.06] px-3 py-4">
-          <div className="flex items-center justify-between px-2.5 pb-2">
-            <span className="text-[11px] font-medium text-slate-400">Equities &amp; Index</span>
-            <span className="font-mono text-[11px] text-slate-500">1Y MLE</span>
+        {/* Compact Multi-Market Watchlist */}
+        <div className="border-t border-white/[0.06] px-3 py-3 shrink-0">
+          <div className="flex items-center justify-between px-2.5 pb-1.5">
+            <span className="text-[11px] font-medium text-slate-400">PSX &amp; Global Watch</span>
+            <span className="font-mono text-[10px] text-slate-500">PKR · USD</span>
           </div>
-          <div className="space-y-1 max-h-[340px] overflow-y-auto pr-1">
+          <div className="space-y-1 max-h-[210px] overflow-y-auto pr-1">
             {watchlist.map((asset) => {
               const isSelected = asset.symbol === selectedSymbol;
               const liveMatch =
@@ -154,6 +171,7 @@ export function Sidebar({
                   : null;
               const price = liveMatch ? liveMatch.currentPrice : asset.currentPrice;
               const chg = liveMatch ? liveMatch.changePercent : asset.changePercent;
+              const ccy = liveMatch ? liveMatch.currency : asset.currency;
               const isPos = chg >= 0;
 
               return (
@@ -165,7 +183,7 @@ export function Sidebar({
                     onCloseMobile();
                   }}
                   aria-pressed={isSelected}
-                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left transition-colors ${
+                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left transition-colors ${
                     isSelected
                       ? 'border border-white/15 bg-white/[0.07] text-white'
                       : 'border border-transparent text-slate-300 hover:bg-white/[0.04]'
@@ -173,18 +191,18 @@ export function Sidebar({
                 >
                   <div className="min-w-0">
                     <div className="font-mono text-xs font-semibold text-white">
-                      {asset.symbol}
-                    </div>
-                    <div className="truncate text-[11px] text-slate-400 max-w-[116px]">
-                      {asset.name}
+                      {asset.symbol}{' '}
+                      <span className="text-[9px] font-normal text-slate-500">
+                        {asset.exchange}
+                      </span>
                     </div>
                   </div>
                   <div className="text-right font-mono tabular-nums">
-                    <div className="text-xs font-medium text-slate-100">
-                      ${price.toFixed(2)}
+                    <div className="text-[11px] font-medium text-slate-100">
+                      {formatCurrencyPrice(price, ccy)}
                     </div>
                     <div
-                      className={`text-[11px] ${
+                      className={`text-[10px] ${
                         isPos ? 'text-emerald-400' : 'text-red-400'
                       }`}
                     >
@@ -199,30 +217,27 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Academic Project Note */}
-      <div className="border-t border-white/[0.06] px-5 py-3.5 text-xs text-slate-400">
-        <div className="font-medium text-slate-300">Stochastic Calculus Suite</div>
-        <div className="mt-0.5 text-[11px] text-slate-500">
-          Itô Exact Discretization · 252 Trading Days/Yr
-        </div>
+      {/* Footer Note */}
+      <div className="border-t border-white/[0.06] px-4 py-3 text-[11px] text-slate-500 shrink-0">
+        Quant Platform · Bilal Iqbal
       </div>
     </div>
   );
 
   return (
     <>
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-[256px] shrink-0 lg:block">{sidebarBody}</aside>
+      <aside className="hidden w-[248px] shrink-0 lg:block sticky top-0 h-screen">
+        {sidebarBody}
+      </aside>
 
-      {/* Mobile Slide-Over Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/70"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-10 h-full w-[272px] max-w-[85vw]">
+          <aside className="relative z-10 h-full w-[268px] max-w-[85vw]">
             {sidebarBody}
           </aside>
         </div>

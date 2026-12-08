@@ -176,8 +176,9 @@ export function GbmFanChart({
         ctx.lineTo(padLeft + plotW, y);
         ctx.stroke();
 
+        const ccyPrefix = currency === 'USD' ? '$' : `${currency} `;
         ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
-        ctx.fillText(`$${val.toFixed(val >= 1000 ? 0 : 2)}`, padLeft - 8, y);
+        ctx.fillText(`${ccyPrefix}${val.toFixed(val >= 1000 ? 0 : 2)}`, padLeft - 8, y);
       }
 
       // 2. Vertical "Today (t=0)" divider
@@ -535,34 +536,34 @@ export function GbmFanChart({
                 <div className="mt-1.5 flex items-center justify-between text-slate-200">
                   <span>Historical Close</span>
                   <span className="font-mono font-semibold tabular-nums">
-                    ${hoverInfo.historicalClose?.toFixed(2)}
+                    {currency === 'USD' ? '$' : `${currency} `}{hoverInfo.historicalClose?.toFixed(2)}
                   </span>
                 </div>
               ) : (
                 <div className="mt-2 space-y-1 font-mono text-[11px] tabular-nums">
                   <div className="flex justify-between text-emerald-400">
                     <span>95th Pct</span>
-                    <span>${hoverInfo.p95?.toFixed(2)}</span>
+                    <span>{currency === 'USD' ? '$' : `${currency} `}{hoverInfo.p95?.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-slate-300">
                     <span>75th Pct</span>
-                    <span>${hoverInfo.p75?.toFixed(2)}</span>
+                    <span>{currency === 'USD' ? '$' : `${currency} `}{hoverInfo.p75?.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between font-semibold text-white">
                     <span>Median (P50)</span>
-                    <span>${hoverInfo.p50?.toFixed(2)}</span>
+                    <span>{currency === 'USD' ? '$' : `${currency} `}{hoverInfo.p50?.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-violet-300">
                     <span>E[S_t] Analytical</span>
-                    <span>${hoverInfo.theoreticalMean?.toFixed(2)}</span>
+                    <span>{currency === 'USD' ? '$' : `${currency} `}{hoverInfo.theoreticalMean?.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-slate-300">
                     <span>25th Pct</span>
-                    <span>${hoverInfo.p25?.toFixed(2)}</span>
+                    <span>{currency === 'USD' ? '$' : `${currency} `}{hoverInfo.p25?.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-red-400">
                     <span>5th Pct</span>
-                    <span>${hoverInfo.p5?.toFixed(2)}</span>
+                    <span>{currency === 'USD' ? '$' : `${currency} `}{hoverInfo.p5?.toFixed(2)}</span>
                   </div>
                 </div>
               )}

@@ -1,30 +1,201 @@
+import { useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import { InteractiveCard } from './InteractiveCard';
 import { MathFormula } from './MathFormula';
-import type { HistoricalDiagnostics, SimulationResult } from '../math/gbmEngine';
+import {
+  normalCDF,
+  normalPDF,
+  type HistoricalDiagnostics,
+  type SimulationResult,
+} from '../math/gbmEngine';
 import { downloadRawPathsCsv, downloadSummaryCsv } from '../utils/csvDownload';
+import { formatCurrencyPrice } from '../data/marketCatalog';
 
 interface MathDerivationsViewProps {
   ticker: string;
+  currency?: string;
   diagnostics: HistoricalDiagnostics;
   simulation: SimulationResult;
 }
 
+interface MathTopic {
+  id: string;
+  num: string;
+  title: string;
+  formulaTex: string;
+  explanation: string;
+  variables: string;
+}
+
+const MATH_TOPICS: MathTopic[] = [
+  {
+    id: 'gbm',
+    num: '01',
+    title: 'Geometric Brownian Motion (GBM)',
+    formulaTex: 'dS_t = \\mu S_t\\,dt + \\sigma S_t\\,dW_t',
+    explanation:
+      'Models strictly positive asset prices whose proportional returns follow constant drift μ and diffusion volatility σ.',
+    variables: 'S_t: asset price, μ: annualized drift, σ: volatility, dW_t: Wiener increment',
+  },
+  {
+    id: 'wiener',
+    num: '02',
+    title: 'Brownian Motion / Wiener Process',
+    formulaTex: 'W_0 = 0, \\quad W_{t+\\Delta t} - W_t \\sim \\mathcal{N}(0, \\Delta t), \\quad \\mathrm{Var}(W_t) = t',
+    explanation:
+      'Continuous-time stochastic process with independent Gaussian increments whose variance scales linearly with time Δt (std dev √Δt).',
+    variables: 'W_t: standard Brownian path, Δt: time step in years, Z ~ N(0,1): ΔW_t = √Δt·Z',
+  },
+  {
+    id: 'sde',
+    num: '03',
+    title: 'Stochastic Differential Equations (SDEs)',
+    formulaTex: 'dX_t = a(X_t, t)\\,dt + b(X_t, t)\\,dW_t',
+    explanation:
+      'Differential equations combining deterministic drift a(X_t, t)dt and stochastic noise b(X_t, t)dW_t integrated in the Itô sense.',
+    variables: 'a(X_t,t): drift coefficient, b(X_t,t): diffusion coefficient',
+  },
+  {
+    id: 'ito',
+    num: '04',
+    title: "Itô's Lemma & Exact Discretization",
+    formulaTex: 'df = \\left(\\frac{\\partial f}{\\partial t} + \\mu S \\frac{\\partial f}{\\partial S} + \\frac{1}{2}\\sigma^2 S^2 \\frac{\\partial^2 f}{\\partial S^2}\\right)dt + \\sigma S \\frac{\\partial f}{\\partial S}\\,dW_t',
+    explanation:
+      'Because (dW_t)² = dt in quadratic variation, applying f(S)=ln(S) creates the essential -½σ² convexity correction in the closed-form solution.',
+    variables: 'S_{t+Δt} = S_t · exp((μ - ½σ²)Δt + σ√Δt·Z)',
+  },
+  {
+    id: 'mc',
+    num: '05',
+    title: 'Monte Carlo Simulation & Variance Reduction',
+    formulaTex: '\\hat{\\theta}_N = \\frac{1}{N}\\sum_{i=1}^{N} g\\!\\left(S_T^{(i)}\\right), \\qquad \\mathrm{SE}(\\hat{\\theta}_N) = \\frac{s_g}{\\sqrt{N}}',
+    explanation:
+      'Approximates expectations by simulating N independent (or antithetic Z / -Z) sample trajectories; estimator error decays at O(1/√N).',
+    variables: 'N: number of paths, SE: standard error, θ_AV: ½(g(Z)+g(-Z))',
+  },
+  {
+    id: 'dist',
+    num: '06',
+    title: 'Probability Distributions (Normal vs. Log-Normal)',
+    formulaTex: '\\ln\\!\\left(\\frac{S_T}{S_0}\\right) \\sim \\mathcal{N}\\!\\left((\\mu - \\tfrac{1}{2}\\sigma^2)T,\\; \\sigma^2 T\\right)',
+    explanation:
+      'Log-returns are Gaussian, while future asset prices S_T are right-skewed Log-Normal (bounded below at zero, unbounded upside).',
+    variables: 'Median = S_0·exp((μ - ½σ²)T) < Mean = S_0·exp(μT)',
+  },
+  {
+    id: 'expected',
+    num: '07',
+    title: 'Expected Value (Analytical vs. Median)',
+    formulaTex: '\\mathbb{E}[S_T] = S_0 e^{\\mu T}, \\qquad \\mathrm{Med}[S_T] = S_0 e^{(\\mu - \\frac{1}{2}\\sigma^2)T}',
+    explanation:
+      'Due to Jensen’s inequality on exp(·), the arithmetic mean E[S_T] always exceeds the median compound path whenever σ > 0.',
+    variables: 'T = HorizonDays / 252',
+  },
+  {
+    id: 'variance',
+    num: '08',
+    title: 'Variance & Standard Deviation',
+    formulaTex: '\\mathrm{Var}(S_T) = S_0^2 e^{2\\mu T}\\!\\left(e^{\\sigma^2 T} - 1\\right), \\qquad \\hat{\\sigma}_{\\text{ann}} = s_r\\sqrt{252}',
+    explanation:
+      'Measures dispersion of daily log-returns and scales with √T for diffusion processes.',
+    variables: 's_r: sample daily log-return std dev, σ_ann: annualized volatility',
+  },
+  {
+    id: 'cov',
+    num: '09',
+    title: 'Covariance & Correlation',
+    formulaTex: '\\mathrm{Cov}(R_i, R_j) = \\frac{1}{n-1}\\sum_{t=1}^{n}(r_{i,t}-\\bar{r}_i)(r_{j,t}-\\bar{r}_j), \\quad \\rho_{ij} = \\frac{\\mathrm{Cov}(R_i,R_j)}{\\sigma_i \\sigma_j}',
+    explanation:
+      'Quantifies linear co-movement between assets; correlations strictly less than +1 enable diversification risk reduction.',
+    variables: 'ρ ∈ [-1, +1]: Pearson correlation coefficient',
+  },
+  {
+    id: 'markowitz',
+    num: '10',
+    title: 'Markowitz Portfolio Optimization',
+    formulaTex: '\\min_{w \\ge 0,\\; \\sum w_i = 1} \\frac{1}{2} w^\\top \\Sigma w - \\gamma\\, w^\\top \\mu',
+    explanation:
+      'Balances expected portfolio return wᵀμ against variance wᵀΣw across the long-only probability simplex to trace the Efficient Frontier.',
+    variables: 'w: asset weights, Σ: annualized covariance matrix, γ: risk appetite',
+  },
+  {
+    id: 'var',
+    num: '11',
+    title: 'Value at Risk (VaR)',
+    formulaTex: 'P\\!\\left(L \\ge \\mathrm{VaR}_\\alpha\\right) = 1 - \\alpha, \\qquad \\mathrm{VaR}_\\alpha = \\max\\!\\left(0,\\; S_0 - Q_{1-\\alpha}(S_T)\\right)',
+    explanation:
+      'Loss threshold at confidence level α (e.g., 95% or 99%) over the horizon, capturing normal downside bounds.',
+    variables: 'α: confidence (0.95 or 0.99), Q_{1-α}: lower empirical quantile',
+  },
+  {
+    id: 'cvar',
+    num: '12',
+    title: 'Conditional Value at Risk (CVaR / Expected Shortfall)',
+    formulaTex: '\\mathrm{CVaR}_\\alpha = \\mathbb{E}\\!\\left[L \\mid L \\ge \\mathrm{VaR}_\\alpha\\right] = \\frac{1}{1-\\alpha}\\int_0^{1-\\alpha} \\mathrm{VaR}_{1-u}\\,du',
+    explanation:
+      'Coherent tail-risk measure giving the average loss inside the worst (1−α) tail scenarios—always ≥ VaR_α.',
+    variables: 'Tail sample average over worst 5% (α=0.95) or 1% (α=0.99)',
+  },
+];
+
 export function MathDerivationsView({
   ticker,
+  currency = 'USD',
   diagnostics,
   simulation,
 }: MathDerivationsViewProps) {
+  const [selectedId, setSelectedId] = useState<string>('gbm');
+  const [labS0, setLabS0] = useState<number>(Math.round(simulation.config.s0));
+  const [labMu, setLabMu] = useState<number>(0.12);
+  const [labSigma, setLabSigma] = useState<number>(0.26);
+  const [labDays, setLabDays] = useState<number>(252);
+  const [labRho, setLabRho] = useState<number>(0.35);
+
+  const activeTopic = MATH_TOPICS.find((t) => t.id === selectedId) ?? MATH_TOPICS[0];
+
+  const calc = useMemo(() => {
+    const T = labDays / 252;
+    const volSqrtT = labSigma * Math.sqrt(T);
+    const itoLogDrift = (labMu - 0.5 * labSigma * labSigma) * T;
+    const expMean = labS0 * Math.exp(labMu * T);
+    const medPrice = labS0 * Math.exp(itoLogDrift);
+    const varPrice = labS0 * labS0 * Math.exp(2 * labMu * T) * (Math.exp(labSigma * labSigma * T) - 1);
+    const stdPrice = Math.sqrt(Math.max(0, varPrice));
+    const p5Price = labS0 * Math.exp(itoLogDrift - 1.6448536 * volSqrtT);
+    const var95Loss = Math.max(0, labS0 - p5Price);
+    const zProfit = itoLogDrift / Math.max(1e-6, volSqrtT);
+    const probProfit = normalCDF(zProfit);
+    // Two-asset equal weight volatility with labRho and second asset sigma2 = 0.22
+    const sig2 = 0.22;
+    const portVar = 0.25 * labSigma * labSigma + 0.25 * sig2 * sig2 + 0.5 * labRho * labSigma * sig2;
+    const portVol = Math.sqrt(Math.max(0, portVar));
+    // Parametric Gaussian CVaR multiplier: phi(z_alpha)/(1 - alpha)
+    const esMult = normalPDF(1.6448536) / 0.05; // ~2.0627
+    const cvarApprox = Math.max(var95Loss, labS0 * (esMult * labSigma * Math.sqrt(T) - labMu * T) * 0.45);
+    return {
+      T,
+      itoLogDrift,
+      expMean,
+      medPrice,
+      stdPrice,
+      p5Price,
+      var95Loss,
+      cvarApprox,
+      probProfit,
+      portVol,
+    };
+  }, [labS0, labMu, labSigma, labDays, labRho]);
+
   return (
     <div className="space-y-6">
       {/* Header Row with CSV Exports */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-xl font-semibold text-white">
-            Stochastic Calculus Framework &amp; Historical Calibration
+            Quantitative Mathematics Lab &amp; Historical Calibration
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            Exact Itô discretization, Maximum Likelihood parameter estimators, and empirical log-return diagnostics for {ticker}
+            Interactive stochastic derivations, worked numerical calculators across 12 topics, and MLE diagnostics for {ticker}
           </p>
         </div>
 
@@ -48,84 +219,197 @@ export function MathDerivationsView({
         </div>
       </div>
 
-      {/* Mathematical Derivations Grid */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <InteractiveCard className="p-5 space-y-3">
-          <div className="text-xs font-medium text-blue-300">
-            01. Stochastic Differential Equation
+      {/* Interactive 12-Topic Explorer */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        {/* Topic Selector List */}
+        <InteractiveCard className="p-3 lg:col-span-4 space-y-1">
+          <div className="px-2 py-1 text-[11px] font-medium text-slate-400">
+            12 Quantitative Finance Modules
           </div>
-          <h3 className="font-display text-base font-semibold text-white">
-            Geometric Brownian Motion (GBM)
-          </h3>
-          <p className="text-xs leading-relaxed text-slate-300">
-            Stock price <MathFormula tex="S_t" /> evolves as a continuous-time Markov process driven by deterministic drift{' '}
-            <MathFormula tex="\mu" /> and diffusion volatility <MathFormula tex="\sigma" /> scaled by a standard Wiener process{' '}
-            <MathFormula tex="W_t" />:
-          </p>
-          <div className="rounded-lg bg-[#060A13]/85 px-4 py-3 overflow-x-auto">
-            <MathFormula
-              displayMode
-              tex="dS_t = \mu S_t\,dt + \sigma S_t\,dW_t, \qquad dW_t \sim \mathcal{N}(0, dt)"
-            />
-          </div>
+          {MATH_TOPICS.map((topic) => (
+            <button
+              key={topic.id}
+              type="button"
+              onClick={() => setSelectedId(topic.id)}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition-colors ${
+                topic.id === activeTopic.id
+                  ? 'border border-blue-500/40 bg-blue-500/15 text-white'
+                  : 'border border-transparent text-slate-300 hover:bg-white/[0.04]'
+              }`}
+            >
+              <span className="font-mono text-[11px] text-blue-400">{topic.num}</span>
+              <span className="truncate font-medium">{topic.title}</span>
+            </button>
+          ))}
         </InteractiveCard>
 
-        <InteractiveCard className="p-5 space-y-3">
-          <div className="text-xs font-medium text-violet-300">
-            02. Exact Closed-Form Solution
-          </div>
-          <h3 className="font-display text-base font-semibold text-white">
-            Itô&apos;s Lemma &amp; Log-Normal Discretization
-          </h3>
-          <p className="text-xs leading-relaxed text-slate-300">
-            Applying Itô&apos;s Lemma to <MathFormula tex="f(S_t) = \ln(S_t)" /> eliminates the state-dependent diffusion term and yields an exact discretization free of Euler-Maruyama bias:
-          </p>
-          <div className="rounded-lg bg-[#060A13]/85 px-4 py-3 overflow-x-auto">
-            <MathFormula
-              displayMode
-              tex="S_{t+\Delta t} = S_t \exp\!\left[\left(\mu - \frac{1}{2}\sigma^2\right)\Delta t + \sigma\sqrt{\Delta t}\,Z\right], \quad Z \sim \mathcal{N}(0,1)"
-            />
-          </div>
-        </InteractiveCard>
+        {/* Active Topic Lesson + Interactive Parameter Calculator */}
+        <div className="space-y-6 lg:col-span-8">
+          <InteractiveCard className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-mono text-xs text-blue-300">Topic {activeTopic.num} / 12</div>
+              <button
+                type="button"
+                onClick={() => {
+                  setLabS0(Math.round(simulation.config.s0));
+                  setLabMu(Number(diagnostics.annualizedDrift.toFixed(3)));
+                  setLabSigma(Number(diagnostics.annualizedVolatility.toFixed(3)));
+                  setLabDays(simulation.config.horizonDays);
+                }}
+                className="rounded-md border border-white/[0.1] px-2.5 py-1 text-[11px] text-slate-300 hover:border-blue-400/40 hover:text-white"
+              >
+                Sync {ticker} Live Parameters
+              </button>
+            </div>
 
-        <InteractiveCard className="p-5 space-y-3">
-          <div className="text-xs font-medium text-emerald-300">
-            03. Maximum Likelihood Estimation (MLE)
-          </div>
-          <h3 className="font-display text-base font-semibold text-white">
-            Historical Drift &amp; Volatility Calibration
-          </h3>
-          <p className="text-xs leading-relaxed text-slate-300">
-            From daily log-returns <MathFormula tex="r_i = \ln(P_i / P_{i-1})" /> over{' '}
-            <MathFormula tex="n = 252" /> trading days per year, the annualized estimators incorporate Itô&apos;s{' '}
-            <MathFormula tex="+\frac{1}{2}\hat{\sigma}^2" /> convexity adjustment:
-          </p>
-          <div className="rounded-lg bg-[#060A13]/85 px-4 py-3 overflow-x-auto">
-            <MathFormula
-              displayMode
-              tex="\hat{\sigma} = s_r\sqrt{252}, \qquad \hat{\mu} = 252\,\bar{r} + \frac{1}{2}\hat{\sigma}^2"
-            />
-          </div>
-        </InteractiveCard>
+            <h3 className="font-display text-lg font-semibold text-white">
+              {activeTopic.title}
+            </h3>
 
-        <InteractiveCard className="p-5 space-y-3">
-          <div className="text-xs font-medium text-blue-300">
-            04. Monte Carlo Variance Reduction
-          </div>
-          <h3 className="font-display text-base font-semibold text-white">
-            Box-Muller Sampling &amp; Antithetic Variates
-          </h3>
-          <p className="text-xs leading-relaxed text-slate-300">
-            Standard normal variates are generated from uniform <MathFormula tex="U_1, U_2 \sim \mathcal{U}(0,1)" /> via Box-Muller, and paired negatively as{' '}
-            <MathFormula tex="(Z, -Z)" /> when Antithetic Variates are enabled to cancel odd-moment sampling error:
-          </p>
-          <div className="rounded-lg bg-[#060A13]/85 px-4 py-3 overflow-x-auto">
-            <MathFormula
-              displayMode
-              tex="Z_1 = \sqrt{-2\ln U_1}\cos(2\pi U_2), \qquad \hat{\theta}_{\text{AV}} = \frac{1}{2}\left(g(Z) + g(-Z)\right)"
-            />
-          </div>
-        </InteractiveCard>
+            <p className="text-xs leading-relaxed text-slate-300">{activeTopic.explanation}</p>
+
+            <div className="rounded-lg bg-[#060A13]/90 px-4 py-3 overflow-x-auto">
+              <MathFormula displayMode tex={activeTopic.formulaTex} />
+            </div>
+
+            <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-3.5 py-2.5 font-mono text-[11px] text-slate-300">
+              Variables: {activeTopic.variables}
+            </div>
+          </InteractiveCard>
+
+          {/* Interactive Sliders + Live Worked Calculation */}
+          <InteractiveCard className="p-5 space-y-4">
+            <h4 className="font-display text-sm font-semibold text-white">
+              Interactive Parameter Playground &amp; Worked Example
+            </h4>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+              <div>
+                <div className="mb-1 flex justify-between">
+                  <label htmlFor="ml-s0" className="text-slate-300">Spot Price S₀</label>
+                  <span className="font-mono text-white">{formatCurrencyPrice(labS0, currency)}</span>
+                </div>
+                <input
+                  id="ml-s0"
+                  type="range"
+                  min={20}
+                  max={1000}
+                  step={5}
+                  value={Math.min(1000, Math.max(20, labS0))}
+                  onChange={(e) => setLabS0(Number(e.target.value))}
+                  className="quant-slider w-full"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex justify-between">
+                  <label htmlFor="ml-mu" className="text-slate-300">Drift μ</label>
+                  <span className="font-mono text-blue-300">{(labMu * 100).toFixed(1)}%</span>
+                </div>
+                <input
+                  id="ml-mu"
+                  type="range"
+                  min={-0.3}
+                  max={0.5}
+                  step={0.01}
+                  value={labMu}
+                  onChange={(e) => setLabMu(Number(e.target.value))}
+                  className="quant-slider w-full"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex justify-between">
+                  <label htmlFor="ml-sig" className="text-slate-300">Volatility σ</label>
+                  <span className="font-mono text-violet-300">{(labSigma * 100).toFixed(1)}%</span>
+                </div>
+                <input
+                  id="ml-sig"
+                  type="range"
+                  min={0.05}
+                  max={0.8}
+                  step={0.01}
+                  value={labSigma}
+                  onChange={(e) => setLabSigma(Number(e.target.value))}
+                  className="quant-slider w-full"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex justify-between">
+                  <label htmlFor="ml-days" className="text-slate-300">Horizon (Days)</label>
+                  <span className="font-mono text-white">{labDays}d (T={calc.T.toFixed(2)}y)</span>
+                </div>
+                <input
+                  id="ml-days"
+                  type="range"
+                  min={21}
+                  max={504}
+                  step={21}
+                  value={labDays}
+                  onChange={(e) => setLabDays(Number(e.target.value))}
+                  className="quant-slider w-full"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex justify-between">
+                  <label htmlFor="ml-rho" className="text-slate-300">Pair Correlation ρ</label>
+                  <span className="font-mono text-emerald-300">{labRho.toFixed(2)}</span>
+                </div>
+                <input
+                  id="ml-rho"
+                  type="range"
+                  min={-0.9}
+                  max={0.95}
+                  step={0.05}
+                  value={labRho}
+                  onChange={(e) => setLabRho(Number(e.target.value))}
+                  className="quant-slider w-full"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 border-t border-white/[0.06] pt-4 sm:grid-cols-3 font-mono text-xs tabular-nums">
+              <div>
+                <div className="font-sans text-slate-400">Itô Log Drift (μ − ½σ²)T</div>
+                <div className="mt-0.5 text-sm font-semibold text-white">
+                  {(calc.itoLogDrift * 100).toFixed(2)}%
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-slate-400">Expected E[S_T] / Median</div>
+                <div className="mt-0.5 text-sm font-semibold text-blue-300">
+                  {formatCurrencyPrice(calc.expMean, currency)} / {formatCurrencyPrice(calc.medPrice, currency)}
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-slate-400">Log-Normal Std Dev</div>
+                <div className="mt-0.5 text-sm font-semibold text-violet-300">
+                  {formatCurrencyPrice(calc.stdPrice, currency)}
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-slate-400">Analytical 95% VaR Loss</div>
+                <div className="mt-0.5 text-sm font-semibold text-red-400">
+                  -{formatCurrencyPrice(calc.var95Loss, currency)} (P5: {formatCurrencyPrice(calc.p5Price, currency)})
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-slate-400">P(S_T &gt; S₀)</div>
+                <div className="mt-0.5 text-sm font-semibold text-emerald-400">
+                  {(calc.probProfit * 100).toFixed(2)}%
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-slate-400">50/50 Portfolio σ (vs 22% asset)</div>
+                <div className="mt-0.5 text-sm font-semibold text-amber-300">
+                  {(calc.portVol * 100).toFixed(2)}%
+                </div>
+              </div>
+            </div>
+          </InteractiveCard>
+        </div>
       </div>
 
       {/* Empirical Historical Diagnostics Table */}
@@ -136,7 +420,7 @@ export function MathDerivationsView({
               {ticker} Historical Log-Return Diagnostics ({diagnostics.sampleCount} observations)
             </h3>
             <p className="text-xs text-slate-400">
-              Empirical moments from trailing 1-year daily closing prices used for MLE calibration
+              Empirical moments from trailing daily closing prices used for MLE calibration
             </p>
           </div>
           <div className="font-mono text-xs text-slate-400">
